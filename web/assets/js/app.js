@@ -5,16 +5,12 @@
 
     let selectedFile = null;
     let playbackTimer = null;
-    let activeDetections = data.detections;
+    let activeDetections = [];
     let activeFrameResults = [];
-    let availableModels = data.models.filter(isDetectionModel);
+    let models = data.models.map((model) => ({ ...model, available: false }));
 
     function isDetectionModel(model) {
-        return model?.taskType === "object_detection" || model?.task === "Object detection" || model?.task === "object_detection";
-    }
-
-    function getDetectionModels(models) {
-        return models.filter(isDetectionModel);
+        return model.taskType === "object_detection";
     }
 
     function setProcessingMessage(message) {
@@ -49,61 +45,57 @@
     }
 
     function initialize() {
-        const detectionModels = getDetectionModels(data.models);
-        availableModels = detectionModels;
-        ui.renderModelOptions(detectionModels, "faster_rcnn_scratch", data.models);
-        ui.renderModelCards(data.models);
-        ui.renderMetricsTable(data.models);
+        ui.renderModelCards(models);
+        ui.renderMetricsTable(models);
         ui.renderSelectedMetrics(data.selectedMetrics);
-        ui.renderFrameSummary(data.frameSummary);
-        ui.renderBars("germination-chart", data.germinationCurve, "germinated");
-        ui.renderBars("loss-chart", data.lossCurve);
-        ui.renderBars("f1-chart", data.f1Curve, "germinated");
+        ui.renderBars("loss-chart", data.lossCurve, "", 1);
+        ui.renderBars("f1-chart", data.f1Curve, "germinated", 1);
         ui.renderConfusionMatrix(data.confusionMatrix);
-        ui.renderBoundingBoxes(activeDetections);
         ui.updateSummary([]);
+        renderModelChoice();
         bindEvents();
         updateThresholdLabel();
-        updateActiveModelChip();
-        tryLoadBackendModels();
+        loadBackendModels();
         window.addEventListener("resize", ui.syncOverlayToImage);
     }
 
-    async function tryLoadBackendModels() {
+    function renderModelChoice() {
+        const usable = models.filter((model) => model.available);
+        const preferred = usable.find(isDetectionModel) || usable[0];
+        ui.renderModelOptions(usable, preferred?.id);
+        document.getElementById("analyze-btn").disabled = !usable.length;
+        updateActiveModelChip();
+    }
+
+    function showNotice(message) {
+        const notice = document.getElementById("notice");
+        notice.textContent = message;
+        notice.classList.toggle("hidden", !message);
+    }
+
+    function setStatus(text, online) {
+        document.getElementById("status-text").textContent = text;
+        document.getElementById("status-dot").classList.toggle("offline", !online);
+    }
+
+    async function loadBackendModels() {
         try {
             const registry = await window.SeedApi.getModels();
-            const registryModels = registry.models.map((model) => ({
-                id: model.id,
-                name: model.display_name || model.id,
-                task: model.task_type || "--",
-                taskType: model.task_type,
-                architecture: model.architecture,
-                inputSize: `${model.input_size || 224} x ${model.input_size || 224}`,
-                classes: `${model.num_classes || 2} classes`,
-                parameters: "registry",
-                epochs: model.epochs || "registry",
-                status: model.status,
-                badge: model.id === registry.selected_model ? "best" : model.status === "ready" ? "ready" : "pending",
-                primaryMetric: formatMetric(model.primary_metric || "Metric", model.primary_metric_value),
-                secondaryMetric: formatMetric(model.secondary_metric || "Secondary", model.secondary_metric_value),
-                accuracy: "--",
-                precision: "--",
-                recall: "--",
-                f1: "--",
-                notes: model.notes || "",
-            }));
-            const detectionModels = getDetectionModels(registryModels);
-            const selectedDetectionModel = registry.selected_detection_model || detectionModels[0]?.id || registry.selected_model;
-            if (registryModels.length) {
-                availableModels = detectionModels;
-                ui.renderModelOptions(detectionModels, selectedDetectionModel, registryModels);
-                ui.renderModelCards(registryModels);
-                ui.renderMetricsTable(registryModels);
-                document.getElementById("active-model-chip").textContent =
-                    detectionModels.find((model) => model.id === selectedDetectionModel)?.name || "Detection Model";
-            }
-        } catch (error) {
-            console.info("Backend API not available; using static dashboard data.");
+            const available = new Set(registry.models.filter((model) => model.available).map((model) => model.id));
+            models = models.map((model) => ({ ...model, available: available.has(model.id) }));
+        } catch {
+            setStatus("Backend offline", false);
+            showNotice("Predictions need the backend: uvicorn src.webapp.api:app. The Model Comparison tab works without it.");
+            return;
+        }
+        renderModelChoice();
+        const ready = models.some((model) => model.available);
+        setStatus(ready ? "Backend ready" : "No checkpoint", ready);
+        if (!models.some((model) => model.available && isDetectionModel(model))) {
+            showNotice(
+                "The Faster R-CNN checkpoint is not in this copy of the project, so seeds are not found automatically. " +
+                "You can still classify seeds one by one with the Custom CNN."
+            );
         }
     }
 
@@ -139,19 +131,16 @@
         document.getElementById("analyze-btn").addEventListener("click", analyzeInput);
         document.getElementById("model-select").addEventListener("change", updateActiveModelChip);
         document.getElementById("confidence-threshold").addEventListener("input", updateThresholdLabel);
-        document.getElementById("export-report").addEventListener("click", () => alert("Report export endpoint is reserved for backend integration."));
-        document.getElementById("download-results").addEventListener("click", () => alert("Annotated output download is reserved for backend integration."));
+        document.getElementById("export-report").addEventListener("click", exportCsv);
+        document.getElementById("download-results").addEventListener("click", downloadAnnotatedImage);
 
         document.getElementById("frame-slider").addEventListener("input", (event) => {
-            if (activeFrameResults.length > 1) {
-                showVideoFrame(Number(event.target.value) - 1);
-            } else {
-                document.getElementById("current-frame").textContent = event.target.value;
-            }
+            showVideoFrame(Number(event.target.value) - 1);
         });
 
         document.getElementById("play-pause").addEventListener("click", togglePlayback);
 
+        bindBoxDrawing(document.getElementById("bounding-boxes"));
         document.getElementById("bounding-boxes").addEventListener("click", (event) => {
             const box = event.target.closest(".bounding-box");
             if (!box) return;
@@ -163,13 +152,17 @@
     }
 
     function updateActiveModelChip() {
-        const selectedModel = getSelectedModel();
-        document.getElementById("active-model-chip").textContent = selectedModel?.name || "Selected Model";
+        const model = getSelectedModel();
+        document.getElementById("active-model-chip").textContent = model?.name || "No model";
+        const cropMode = Boolean(model) && !isDetectionModel(model);
+        document.getElementById("crop-hint").classList.toggle("hidden", !cropMode);
+        document.getElementById("threshold-control").classList.toggle("hidden", cropMode);
+        setDrawing(false);
     }
 
     function getSelectedModel() {
         const modelId = document.getElementById("model-select").value;
-        return availableModels.find((model) => model.id === modelId);
+        return models.find((model) => model.id === modelId);
     }
 
     function switchTab(tab) {
@@ -181,9 +174,8 @@
     }
 
     function handleFile(file) {
+        clearInput();
         selectedFile = file;
-        activeFrameResults = [];
-        stopPlayback();
         const fileType = file.type ? file.type.split("/")[0] : "unknown";
         document.getElementById("file-name").textContent = file.name || "selected_input";
         document.getElementById("file-type").textContent = fileType;
@@ -192,8 +184,6 @@
         document.getElementById("file-frames").textContent =
             fileType === "image" ? "1" : fileType === "video" ? `up to ${maxVideoFrames}` : "--";
         document.getElementById("file-card").classList.remove("hidden");
-        ui.updateSummary([]);
-        ui.resetCurrentPrediction();
     }
 
     function normalizeApiDetections(detections) {
@@ -208,13 +198,19 @@
 
     async function analyzeInput() {
         if (!selectedFile) {
-            alert("Choose an image or video file first.");
+            showNotice("Choose an image or video file first.");
             return;
         }
 
         const selectedModel = getSelectedModel();
-        if (!selectedModel || selectedModel.taskType !== "object_detection") {
-            alert("Monitoring only supports the Faster R-CNN detection model. Use Model Comparison to view the baseline.");
+        showNotice("");
+        if (!isDetectionModel(selectedModel)) {
+            if (selectedFile.type.startsWith("image/")) {
+                showPreview([]);
+                setDrawing(true);
+            } else {
+                showNotice("The Custom CNN works on images. Video analysis needs the Faster R-CNN checkpoint.");
+            }
             return;
         }
 
@@ -227,19 +223,19 @@
             if (selectedFile.type.startsWith("image/")) {
                 setProcessingMessage("Analyzing image with Faster R-CNN...");
                 const prediction = await window.SeedApi.predictDetections(selectedFile, modelId, confidenceThreshold);
-                showPreview(normalizeApiDetections(prediction.detections), URL.createObjectURL(selectedFile));
+                showPreview(normalizeApiDetections(prediction.detections));
             } else if (selectedFile.type.startsWith("video/")) {
                 setProcessingMessage("Sampling video frames...");
                 const frames = await analyzeVideoFile(selectedFile, modelId, confidenceThreshold);
                 showVideoPreview(frames);
             } else {
-                alert("Unsupported file type. Use an image or a short video.");
+                showNotice("Unsupported file type. Use an image or a short video.");
             }
         } catch (error) {
             console.error(error);
-            alert("Cannot run real inference. Start the backend with: uvicorn src.webapp.api:app --reload");
+            showNotice(error.message);
             if (selectedFile.type.startsWith("image/")) {
-                showPreview([], URL.createObjectURL(selectedFile));
+                showPreview([]);
             }
         } finally {
             document.getElementById("preview-processing").classList.add("hidden");
@@ -341,7 +337,7 @@
         });
     }
 
-    function showPreview(detections = data.detections, imageUrl = null) {
+    function showPreview(detections) {
         activeFrameResults = [];
         activeDetections = detections;
         const previewImage = document.getElementById("preview-image");
@@ -353,33 +349,180 @@
             ui.syncOverlayToImage();
             ui.renderBoundingBoxes(activeDetections);
         };
-        if (imageUrl) {
-            previewImage.src = imageUrl;
-        } else if (selectedFile && selectedFile.type && selectedFile.type.startsWith("image/")) {
-            previewImage.src = URL.createObjectURL(selectedFile);
-        } else {
-            previewImage.src = data.previewImage;
-        }
+        previewImage.src = URL.createObjectURL(selectedFile);
         document.getElementById("preview-empty").classList.add("hidden");
         document.getElementById("preview-content").classList.remove("hidden");
         document.getElementById("timeline-controls").classList.add("hidden");
         document.getElementById("current-frame").textContent = "1";
         document.getElementById("total-frames").textContent = "1";
-        const slider = document.getElementById("frame-slider");
-        slider.max = "1";
-        slider.value = "1";
+        document.getElementById("video-results").classList.add("hidden");
+        renderDetections();
+    }
+
+    function renderDetections() {
         ui.renderBoundingBoxes(activeDetections);
         requestAnimationFrame(ui.syncOverlayToImage);
         ui.updateSummary(activeDetections);
         if (activeDetections.length) {
-            ui.updateCurrentPrediction(activeDetections[0]);
+            ui.updateCurrentPrediction(activeDetections[activeDetections.length - 1]);
         } else {
             ui.resetCurrentPrediction();
         }
+        const hasResults = activeDetections.length > 0;
+        document.getElementById("export-report").disabled = !hasResults;
+        document.getElementById("download-results").disabled = !hasResults;
+    }
+
+    function summarizeFrame(frame) {
+        const count = (state) => frame.detections.filter((seed) => seed.state === state).length;
+        const germinated = count("germinated");
+        const total = frame.detections.length;
+        return {
+            time: `${frame.timestamp.toFixed(1)}s`,
+            germinated,
+            nonGerminated: count("non_germinated"),
+            transition: count("transition"),
+            percentage: total ? Math.round((germinated / total) * 100) : 0,
+        };
+    }
+
+    // Lets the user mark one seed at a time for the crop classifier.
+    function setDrawing(enabled) {
+        document.getElementById("bounding-boxes").classList.toggle("drawing", enabled);
+    }
+
+    function bindBoxDrawing(overlay) {
+        let start = null;
+        let box = null;
+        const position = (event) => {
+            const rect = overlay.getBoundingClientRect();
+            const clamp = (value) => Math.min(100, Math.max(0, value));
+            return {
+                x: clamp(((event.clientX - rect.left) / rect.width) * 100),
+                y: clamp(((event.clientY - rect.top) / rect.height) * 100),
+            };
+        };
+        const area = (end) => ({
+            x: Math.min(start.x, end.x),
+            y: Math.min(start.y, end.y),
+            width: Math.abs(end.x - start.x),
+            height: Math.abs(end.y - start.y),
+        });
+
+        overlay.addEventListener("pointerdown", (event) => {
+            if (!overlay.classList.contains("drawing") || event.target !== overlay) return;
+            event.preventDefault();
+            start = position(event);
+            box = document.createElement("div");
+            box.className = "draw-box";
+            overlay.append(box);
+            overlay.setPointerCapture(event.pointerId);
+        });
+        overlay.addEventListener("pointermove", (event) => {
+            if (!start) return;
+            const { x, y, width, height } = area(position(event));
+            Object.assign(box.style, { left: `${x}%`, top: `${y}%`, width: `${width}%`, height: `${height}%` });
+        });
+        const finish = (event) => {
+            if (!start) return;
+            const bbox = area(position(event));
+            start = null;
+            box.remove();
+            if (event.type === "pointerup" && bbox.width > 0.8 && bbox.height > 0.8) {
+                classifySeed(bbox);
+            }
+        };
+        overlay.addEventListener("pointerup", finish);
+        overlay.addEventListener("pointercancel", finish);
+    }
+
+    async function classifySeed(bbox) {
+        const image = document.getElementById("preview-image");
+        const source = selectedFile;
+        const pixels = {
+            x: Math.round((bbox.x / 100) * image.naturalWidth),
+            y: Math.round((bbox.y / 100) * image.naturalHeight),
+            width: Math.max(1, Math.round((bbox.width / 100) * image.naturalWidth)),
+            height: Math.max(1, Math.round((bbox.height / 100) * image.naturalHeight)),
+        };
+        const canvas = document.createElement("canvas");
+        canvas.width = pixels.width;
+        canvas.height = pixels.height;
+        canvas.getContext("2d").drawImage(
+            image, pixels.x, pixels.y, pixels.width, pixels.height, 0, 0, pixels.width, pixels.height
+        );
+        try {
+            const blob = await canvasToBlob(canvas);
+            const result = await window.SeedApi.predictCrop(new File([blob], "seed.jpg"), getSelectedModel().id);
+            if (selectedFile !== source) return;
+            showNotice("");
+            activeDetections = [...activeDetections, {
+                id: activeDetections.length + 1,
+                state: result.display_state,
+                confidence: Math.round(result.confidence * 100),
+                bbox,
+                pixelBbox: pixels,
+            }];
+            renderDetections();
+        } catch (error) {
+            showNotice(error.message);
+        }
+    }
+
+    function saveBlob(blob, name) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+
+    function resultName(extension) {
+        return `${selectedFile.name.replace(/\.[^.]+$/, "")}_result.${extension}`;
+    }
+
+    function exportCsv() {
+        const frames = activeFrameResults.length
+            ? activeFrameResults
+            : [{ timestamp: "", detections: activeDetections }];
+        const rows = [["time_s", "seed_id", "state", "confidence_percent", "x", "y", "width", "height"]];
+        frames.forEach((frame) => frame.detections.forEach((seed) => {
+            const box = seed.pixelBbox;
+            rows.push([
+                frame.timestamp === "" ? "" : frame.timestamp.toFixed(2),
+                seed.id, seed.state, seed.confidence, box.x, box.y, box.width, box.height,
+            ]);
+        }));
+        saveBlob(new Blob([rows.map((row) => row.join(",")).join("\n")], { type: "text/csv" }), resultName("csv"));
+    }
+
+    async function downloadAnnotatedImage() {
+        const image = document.getElementById("preview-image");
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext("2d");
+        const colors = getComputedStyle(document.documentElement);
+        context.drawImage(image, 0, 0);
+        context.lineWidth = Math.max(2, canvas.width / 400);
+        context.font = `${Math.max(12, Math.round(canvas.width / 55))}px sans-serif`;
+        activeDetections.forEach((seed) => {
+            const box = seed.pixelBbox;
+            const color = colors.getPropertyValue(`--${seed.state.replace("_", "-")}`).trim();
+            context.strokeStyle = color;
+            context.fillStyle = color;
+            context.strokeRect(box.x, box.y, box.width, box.height);
+            context.fillText(`${seed.id}: ${seed.confidence}%`, box.x, Math.max(12, box.y - 4));
+        });
+        saveBlob(await canvasToBlob(canvas), resultName("jpg"));
     }
 
     function showVideoPreview(frames) {
         activeFrameResults = frames;
+        const summaries = frames.map(summarizeFrame);
+        ui.renderBars("germination-chart", summaries.map((item) => item.percentage), "germinated", 100);
+        ui.renderFrameSummary(summaries);
+        document.getElementById("video-results").classList.remove("hidden");
         const slider = document.getElementById("frame-slider");
         slider.max = String(Math.max(frames.length, 1));
         slider.value = "1";
@@ -408,14 +551,7 @@
         document.getElementById("preview-content").classList.remove("hidden");
         document.getElementById("current-frame").textContent = String(index + 1);
         document.getElementById("frame-slider").value = String(index + 1);
-        ui.renderBoundingBoxes(activeDetections);
-        requestAnimationFrame(ui.syncOverlayToImage);
-        ui.updateSummary(activeDetections);
-        if (activeDetections.length) {
-            ui.updateCurrentPrediction(activeDetections[0]);
-        } else {
-            ui.resetCurrentPrediction();
-        }
+        renderDetections();
     }
 
     function clearInput() {
@@ -427,8 +563,10 @@
         document.getElementById("preview-empty").classList.remove("hidden");
         document.getElementById("preview-content").classList.add("hidden");
         document.getElementById("timeline-controls").classList.add("hidden");
-        ui.updateSummary([]);
-        ui.resetCurrentPrediction();
+        document.getElementById("video-results").classList.add("hidden");
+        showNotice("");
+        setDrawing(false);
+        renderDetections();
         stopPlayback();
     }
 

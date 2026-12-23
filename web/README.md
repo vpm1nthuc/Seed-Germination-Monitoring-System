@@ -15,7 +15,7 @@ web/
     +-- js/app.js
 ```
 
-`index.html` giu layout chinh. CSS, du lieu mo phong, API adapter va logic UI duoc tach rieng de de bao tri.
+`index.html` giu layout chinh. CSS, so lieu danh gia lay tu `outputs/`, API adapter va logic UI duoc tach rieng de de bao tri.
 
 ## Chay Web Voi Backend PyTorch
 
@@ -49,7 +49,9 @@ Backend cung cap:
 - `POST /api/predict/crop`
 - `POST /api/predict/detect`
 
-Monitoring System hien chi cho chon model object detection Faster R-CNN. Baseline Custom CNN van duoc giu trong tab Model Comparison de so sanh ket qua, khong dung cho demo anh raw.
+Khi co checkpoint Faster R-CNN, trang Monitoring tu phat hien hat tren anh hoac video. Khi chua co, trang dung Custom CNN: bam `Analyze` roi khoanh tung hat de phan loai.
+
+`Export CSV` tai ket qua tung hat, `Download Image` tai anh da ve khung.
 
 ## Demo Anh Va Video
 

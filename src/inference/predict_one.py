@@ -12,6 +12,7 @@ layer from softmax confidence. It is not a third trained class.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Any
@@ -64,13 +65,14 @@ def load_checkpoint(path: str | Path, map_location: str) -> dict[str, Any]:
     if not checkpoint_path.exists():
         raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")
 
-    checkpoint = torch.load(checkpoint_path, map_location=map_location)
+    checkpoint = torch.load(checkpoint_path, map_location=map_location, weights_only=True)
     if isinstance(checkpoint, dict):
         return checkpoint
 
     raise TypeError("Expected checkpoint dict with model_state_dict.")
 
 
+@lru_cache(maxsize=2)
 def load_registered_model(
     model_id: str | None,
     registry_path: str | Path,

@@ -23,4 +23,4 @@ Thư mục này chứa kết quả train baseline Custom CNN bằng `notebooks/c
 
 ## Notes
 
-Baseline được train bằng Colab notebook thay vì script local vì máy local không phù hợp để train toàn bộ crop dataset. Các script `src/training/train_baseline.py` và `src/training/evaluate.py` hiện không phải pipeline chính.
+Baseline được train bằng Colab notebook thay vì script local vì máy local không phù hợp để train toàn bộ crop dataset.

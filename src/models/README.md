@@ -21,7 +21,6 @@ Kiến trúc hiện tại:
 ## Cải Tiến
 
 - `faster_rcnn.py`: Faster R-CNN ResNet50-FPN train from scratch cho bài toán object detection trên ảnh raw.
-- `transfer_learning.py`: placeholder, không dùng trong hướng nộp hiện tại vì đồ án không sử dụng pretrained model.
 
 Model cải tiến chính hiện tại phát hiện bounding box từng hạt và phân loại trực tiếp thành `non_germinated` hoặc `germinated`.
 

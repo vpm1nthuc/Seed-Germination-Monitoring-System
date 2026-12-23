@@ -59,7 +59,7 @@ def main() -> int:
     parser.add_argument("--registry", default=str(DEFAULT_REGISTRY_PATH))
     args = parser.parse_args()
 
-    model_config = get_model_config(args.model_id, args.registry)
+    model_config = get_model_config(args.model_id, args.registry, task_type="crop_classification")
     output = export_registered_model(
         model_id=model_config["id"],
         output_path=args.output,
