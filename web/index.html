@@ -18,16 +18,16 @@
         </div>
         <div class="header-actions">
             <span class="status-pill">
-                <span class="status-dot"></span>
-                Model Ready
+                <span class="status-dot offline" id="status-dot"></span>
+                <span id="status-text">Checking backend</span>
             </span>
-            <button class="btn btn-secondary" id="export-report">
+            <button class="btn btn-secondary" id="export-report" disabled>
                 <i class="fas fa-file-export"></i>
-                Export Report
+                Export CSV
             </button>
-            <button class="btn btn-primary" id="download-results">
+            <button class="btn btn-primary" id="download-results" disabled>
                 <i class="fas fa-download"></i>
-                Download Results
+                Download Image
             </button>
         </div>
     </header>
@@ -38,6 +38,7 @@
     </nav>
 
     <main class="app-shell">
+        <p class="notice hidden" id="notice" role="status"></p>
         <section class="tab-panel active" id="panel-monitoring">
             <div class="monitoring-grid">
                 <aside class="panel input-panel">
@@ -51,7 +52,7 @@
                     <div class="dropzone" id="dropzone">
                         <i class="fas fa-cloud-upload-alt"></i>
                         <p class="dropzone-title">Drop raw image or short video here</p>
-                        <p class="muted">Images run once; videos are sampled into frames for Faster R-CNN detection</p>
+                        <p class="muted">Images run once. Videos are sampled into up to 8 frames.</p>
                         <button class="btn btn-primary" id="choose-file">Choose File</button>
                         <input class="hidden" id="file-input" type="file" accept="image/*,video/*">
                     </div>
@@ -76,16 +77,18 @@
                     </div>
 
                     <div class="control-group">
-                        <label>Demo Data</label>
-                        <p class="muted">Use Choose File and select an image from data/demo/raw_images, or upload a short same-domain Petri video.</p>
+                        <strong>Demo data</strong>
+                        <p class="muted">Pick an image in data/demo/raw_images. None of them were used for training.</p>
                     </div>
 
                     <div class="control-group">
-                        <label for="model-select">Detection Model</label>
+                        <label for="model-select">Model</label>
                         <select id="model-select" class="select-input"></select>
                     </div>
 
-                    <div class="control-group threshold-control">
+                    <p class="muted hidden" id="crop-hint">This model classifies one seed at a time. Press Analyze, then drag a tight box around each seed.</p>
+
+                    <div class="control-group threshold-control" id="threshold-control">
                         <div class="threshold-header">
                             <label for="confidence-threshold">Confidence Threshold</label>
                             <output id="threshold-value" for="confidence-threshold">0.50</output>
@@ -203,12 +206,12 @@
                 </aside>
             </div>
 
-            <div class="monitoring-bottom-grid">
+            <div class="monitoring-bottom-grid hidden" id="video-results">
                 <section class="panel">
                     <div class="panel-header">
                         <div>
                             <p class="eyebrow">Time Series</p>
-                            <h2>Germination Over Time</h2>
+                            <h2>Germinated Seeds per Sampled Frame (%)</h2>
                         </div>
                     </div>
                     <div class="bar-chart" id="germination-chart"></div>
@@ -225,7 +228,7 @@
                         <table>
                             <thead>
                                 <tr>
-                                    <th>Frame</th>
+                                    <th>Time</th>
                                     <th>Germinated</th>
                                     <th>Non-germinated</th>
                                     <th>Transition</th>
@@ -293,7 +296,7 @@
                             <p class="eyebrow">Evaluation</p>
                             <h2>Confusion Matrix</h2>
                         </div>
-                        <select id="confusion-model-select" class="select-mini"></select>
+                        <span class="muted">Custom CNN, test crops</span>
                     </div>
                     <div class="confusion-matrix" id="confusion-matrix"></div>
                 </section>
@@ -304,6 +307,7 @@
                             <p class="eyebrow">Training</p>
                             <h2>Learning Curves</h2>
                         </div>
+                        <span class="muted">Custom CNN, validation</span>
                     </div>
                     <div class="curve-grid">
                         <div>

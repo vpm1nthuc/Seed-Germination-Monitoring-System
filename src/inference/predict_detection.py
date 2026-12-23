@@ -8,12 +8,14 @@ single cropped seed, while Faster R-CNN predicts multiple boxes on a raw image.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 import torch
+from torchvision.ops import nms
 
 try:
     from src.inference.model_registry import DEFAULT_REGISTRY_PATH, get_model_config
@@ -22,6 +24,7 @@ except ModuleNotFoundError:  # Allows running this file directly from src/infere
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DUPLICATE_IOU = 0.6
 
 
 def import_project_models() -> None:
@@ -64,6 +67,7 @@ def load_checkpoint(path: str | Path, map_location: str) -> dict[str, Any]:
     return checkpoint
 
 
+@lru_cache(maxsize=1)
 def load_registered_detection_model(
     model_id: str | None,
     registry_path: str | Path,
@@ -123,12 +127,15 @@ def format_detections(
     score_threshold: float,
 ) -> list[dict[str, Any]]:
     width, height = image_size
-    boxes = output["boxes"].detach().cpu().tolist()
-    labels = output["labels"].detach().cpu().tolist()
-    scores = output["scores"].detach().cpu().tolist()
+    # Faster R-CNN removes overlapping boxes per class, so one seed can come back once as each
+    # class. Keep only the more confident one, otherwise the seed is counted twice.
+    keep = nms(output["boxes"], output["scores"], DUPLICATE_IOU)
+    boxes = output["boxes"][keep].detach().cpu().tolist()
+    labels = output["labels"][keep].detach().cpu().tolist()
+    scores = output["scores"][keep].detach().cpu().tolist()
 
     detections: list[dict[str, Any]] = []
-    for index, (box, label, score) in enumerate(zip(boxes, labels, scores), start=1):
+    for box, label, score in zip(boxes, labels, scores):
         score_value = float(score)
         if score_value < score_threshold:
             continue
@@ -141,7 +148,6 @@ def format_detections(
         detections.append(
             {
                 "id": len(detections) + 1,
-                "raw_index": index,
                 "class_id": int(label),
                 "class_name": class_name,
                 "display_state": class_name,
@@ -178,7 +184,9 @@ def predict_detections(
         registry_path=registry_path,
         device=device,
     )
-    threshold = float(score_threshold or model_config.get("score_threshold", 0.5))
+    threshold = float(
+        model_config.get("score_threshold", 0.5) if score_threshold is None else score_threshold
+    )
     image_tensor, image_size = image_to_tensor(image_path)
 
     with torch.no_grad():

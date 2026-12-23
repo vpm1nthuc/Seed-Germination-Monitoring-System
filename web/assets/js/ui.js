@@ -7,9 +7,8 @@ window.SeedUi = (() => {
         return normalizeState(state).replace("_", "-");
     }
 
-    function renderModelOptions(models, selectedId = "best_model", comparisonModels = models) {
+    function renderModelOptions(models, selectedId) {
         const select = document.getElementById("model-select");
-        const confusionSelect = document.getElementById("confusion-model-select");
         const renderOptions = (items) => items
             .map((model) => {
                 const task = model.task ? ` - ${model.task}` : "";
@@ -22,10 +21,8 @@ window.SeedUi = (() => {
             select.innerHTML = renderOptions(models);
         } else {
             select.disabled = true;
-            select.innerHTML = '<option value="">No detection model available</option>';
+            select.innerHTML = '<option value="">No model available</option>';
         }
-
-        confusionSelect.innerHTML = renderOptions(comparisonModels);
     }
 
     function renderModelCards(models) {
@@ -77,27 +74,26 @@ window.SeedUi = (() => {
         document.getElementById("frame-summary-body").innerHTML = items
             .map((item) => `
                 <tr>
-                    <td>${item.frame}</td>
+                    <td>${item.time}</td>
                     <td class="state-germinated">${item.germinated}</td>
                     <td class="state-non-germinated">${item.nonGerminated}</td>
                     <td class="state-transition">${item.transition}</td>
-                    <td><strong>${item.percentage}</strong></td>
+                    <td><strong>${item.percentage}%</strong></td>
                 </tr>
             `)
             .join("");
     }
 
-    function renderBars(elementId, values, className = "") {
-        const maxValue = Math.max(...values, 1);
+    function renderBars(elementId, values, className = "", maxValue = Math.max(...values)) {
         document.getElementById(elementId).innerHTML = values
-            .map((value) => `<span class="bar ${className}" style="height:${Math.max(6, (value / maxValue) * 100)}%"></span>`)
+            .map((value) => `<span class="bar ${className}" style="height:${(value / maxValue) * 100}%" title="${value}"></span>`)
             .join("");
     }
 
     function renderConfusionMatrix(matrix) {
         const labels = ["Germinated", "Non-germinated"];
         let html = '<div class="confusion-grid">';
-        html += '<div class="confusion-cell"></div>';
+        html += '<div class="confusion-cell">True \\ Predicted</div>';
         labels.forEach((label) => {
             html += `<div class="confusion-cell">${label}</div>`;
         });

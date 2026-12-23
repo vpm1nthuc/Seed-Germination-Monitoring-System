@@ -4,7 +4,8 @@ window.SeedApi = (() => {
     async function requestJson(path, options = {}) {
         const response = await fetch(`${apiBaseUrl}${path}`, options);
         if (!response.ok) {
-            throw new Error(`API request failed: ${response.status}`);
+            const body = await response.json().catch(() => ({}));
+            throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${response.status}).`);
         }
         return response.json();
     }
